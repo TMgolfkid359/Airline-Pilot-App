@@ -1,6 +1,12 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import {
+  useEffect,
+  useMemo,
+  useState,
+  type FormEvent,
+  type ReactNode
+} from "react";
 
 import type { DashboardMetric, PilotDashboard, TimeDetails } from "@/lib/simbrief";
 
@@ -23,24 +29,23 @@ export default function Home() {
   useEffect(() => {
     const savedIdentifier = window.localStorage.getItem("simbrief-identifier");
     const savedLookup = window.localStorage.getItem("simbrief-lookup");
+    const restoredLookup =
+      savedLookup === "auto" || savedLookup === "username" || savedLookup === "userid"
+        ? savedLookup
+        : "auto";
 
-    if (savedIdentifier) {
-      setIdentifier(savedIdentifier);
-    }
+    queueMicrotask(() => {
+      if (savedIdentifier) {
+        setIdentifier(savedIdentifier);
+        setLookup(restoredLookup);
+        void loadDashboard(savedIdentifier, restoredLookup);
+        return;
+      }
 
-    if (
-      savedLookup === "auto" ||
-      savedLookup === "username" ||
-      savedLookup === "userid"
-    ) {
-      setLookup(savedLookup);
-    }
-  }, []);
-
-  useEffect(() => {
-    if (defaultIdentifier) {
-      void loadDashboard(defaultIdentifier, "auto");
-    }
+      if (defaultIdentifier) {
+        void loadDashboard(defaultIdentifier, "auto");
+      }
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -69,12 +74,14 @@ export default function Home() {
       const response = await fetch(`/api/simbrief?${params.toString()}`, {
         cache: "no-store"
       });
-      const payload = (await response.json()) as
-        | SimbriefResponse
-        | { error?: string };
+      const payload: unknown = await response.json();
 
-      if (!response.ok || "error" in payload) {
-        throw new Error(payload.error ?? "Unable to load SimBrief data.");
+      if (!response.ok) {
+        throw new Error(getResponseError(payload) ?? "Unable to load SimBrief data.");
+      }
+
+      if (!isSimbriefResponse(payload)) {
+        throw new Error(getResponseError(payload) ?? "Unexpected SimBrief response.");
       }
 
       window.localStorage.setItem("simbrief-identifier", trimmedIdentifier);
@@ -172,7 +179,7 @@ function DashboardContent({
   isLoading: boolean;
   onRefresh: () => void;
 }) {
-  const summaryItems = useMemo(
+  const summaryItems = useMemo<Array<[string, string | null]>>(
     () => [
       ["Flight", dashboard.planSummary.flightNumber],
       ["Callsign", dashboard.planSummary.callsign],
@@ -220,7 +227,12 @@ function DashboardContent({
           <Detail label="OFP ID" value={dashboard.release.ofpId} />
         </dl>
         {dashboard.release.pdfUrl ? (
-          <a className="pdf-link" href={dashboard.release.pdfUrl} target="_blank">
+          <a
+            className="pdf-link"
+            href={dashboard.release.pdfUrl}
+            rel="noreferrer"
+            target="_blank"
+          >
             Open dispatch PDF
           </a>
         ) : null}
@@ -258,7 +270,7 @@ function PanelHeader({
 }: {
   eyebrow: string;
   title: string;
-  action?: React.ReactNode;
+  action?: ReactNode;
 }) {
   return (
     <div className="panel-header">
@@ -312,6 +324,25 @@ function FuelRow({
       </strong>
     </div>
   );
+}
+
+function isSimbriefResponse(payload: unknown): payload is SimbriefResponse {
+  return (
+    Boolean(payload) &&
+    typeof payload === "object" &&
+    "lookup" in payload &&
+    "identifier" in payload &&
+    "dashboard" in payload
+  );
+}
+
+function getResponseError(payload: unknown) {
+  if (!payload || typeof payload !== "object" || !("error" in payload)) {
+    return null;
+  }
+
+  const error = (payload as { error?: unknown }).error;
+  return typeof error === "string" ? error : null;
 }
 
 function EmptyState({ hasConfiguredPilot }: { hasConfiguredPilot: boolean }) {
