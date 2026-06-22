@@ -328,7 +328,7 @@ function FuelRow({
 
 function isSimbriefResponse(payload: unknown): payload is SimbriefResponse {
   return (
-    Boolean(payload) &&
+    payload !== null &&
     typeof payload === "object" &&
     "lookup" in payload &&
     "identifier" in payload &&
